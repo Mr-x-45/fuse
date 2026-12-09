@@ -4,7 +4,7 @@ import os
 from google import genai
 from google.genai import types
 
-MODEL = os.getenv("AGENT_MODEL", "gemini-2.5-flash")
+MODEL = os.getenv("AGENT_MODEL", "gemini-3.5-flash-lite")
 
 
 def run_agent(system, task, tools, handlers, max_turns=25, log=None):
