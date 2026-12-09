@@ -1,35 +1,73 @@
-"""Minimal tool-use loop around the Claude API."""
+
+"""Gemini tool-use loop for the Web Agency Agent."""
 import os
+from google import genai
+from google.genai import types
 
-import anthropic
-
-MODEL = os.getenv("AGENT_MODEL", "claude-sonnet-5-5")
+MODEL = os.getenv("AGENT_MODEL", "gemini-2.5-flash")
 
 
 def run_agent(system, task, tools, handlers, max_turns=25, log=None):
     from . import ui
+
     log = log or ui.say
-    """Run one agent until it stops calling tools. Returns its final text."""
-    client = anthropic.Anthropic()
-    messages = [{"role": "user", "content": task}]
-    for _ in range(max_turns):
-        resp = client.messages.create(
-            model=MODEL, max_tokens=4096, system=system,
-            tools=tools, messages=messages,
+    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+
+    declarations = [
+        types.FunctionDeclaration(
+            name=t["name"],
+            description=t["description"],
+            parameters=t["input_schema"],
         )
-        messages.append({"role": "assistant", "content": resp.content})
-        if resp.stop_reason != "tool_use":
-            return "".join(b.text for b in resp.content if b.type == "text")
+        for t in tools
+    ]
+
+    config = types.GenerateContentConfig(
+        system_instruction=system,
+        tools=[types.Tool(function_declarations=declarations)],
+    )
+
+    history = [
+        types.Content(
+            role="user",
+            parts=[types.Part.from_text(text=task)],
+        )
+    ]
+
+    for _ in range(max_turns):
+        response = client.models.generate_content(
+            model=MODEL,
+            contents=history,
+            config=config,
+        )
+
+        candidate = response.candidates[0]
+        history.append(candidate.content)
+
+        calls = response.function_calls or []
+
+        if not calls:
+            return response.text or ""
+
         results = []
-        for b in resp.content:
-            if b.type != "tool_use":
-                continue
-            log(f"  -> {b.name}({str(b.input)[:90]})")
+
+        for call in calls:
+            log(f"  -> {call.name}({str(call.args)[:90]})")
+
             try:
-                out = handlers[b.name](**b.input)
-            except Exception as e:  # report errors to the model so it can recover
-                out = f"ERROR: {e}"
-            results.append({"type": "tool_result", "tool_use_id": b.id,
-                            "content": str(out)[:8000]})
-        messages.append({"role": "user", "content": results})
+                output = handlers[call.name](**dict(call.args or {}))
+            except Exception as e:
+                output = f"ERROR: {e}"
+
+            results.append(
+                types.Part.from_function_response(
+                    name=call.name,
+                    response={"result": str(output)[:8000]},
+                )
+            )
+
+        history.append(
+            types.Content(role="user", parts=results)
+        )
+
     return "Stopped: max turns reached."
