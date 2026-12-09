@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Dashboard for the AI web agency agent">
+<title>Web Agency Agent</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1c2230; --mute:#6b7385; --line:#e3e6ec; --brand:#4f46e5; --ok:#16a34a; --bad:#dc2626; --warn:#d97706; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f1218; --card:#171b24; --ink:#e8ebf2; --mute:#8d96a8; --line:#262c39; --brand:#818cf8; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:18px 24px; border-bottom:1px solid var(--line); background:var(--card); display:flex; align-items:center; gap:12px; }
+  header h1 { font-size:18px; margin:0; }
+  .badge { font-size:12px; padding:2px 10px; border-radius:99px; border:1px solid var(--line); color:var(--mute); }
+  .badge.running { color:var(--brand); border-color:var(--brand); }
+  .badge.done { color:var(--ok); border-color:var(--ok); }
+  .badge.error { color:var(--bad); border-color:var(--bad); }
+  main { display:grid; grid-template-columns:340px 1fr; gap:20px; padding:20px 24px; max-width:1400px; margin:0 auto; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; padding:16px; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); margin:0 0 12px; }
+  label { display:block; font-size:13px; color:var(--mute); margin:10px 0 4px; }
+  input[type=text], input[type=email], textarea { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); font:inherit; }
+  textarea { min-height:110px; resize:vertical; }
+  button { font:inherit; padding:9px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--brand); border-color:var(--brand); color:#fff; width:100%; margin-top:14px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .check { display:flex; gap:8px; align-items:flex-start; margin-top:12px; font-size:13px; color:var(--mute); }
+  .steps { display:flex; gap:8px; flex-wrap:wrap; }
+  .step { flex:1; min-width:90px; padding:10px; border-radius:8px; border:1px solid var(--line); font-size:13px; text-align:center; color:var(--mute); }
+  .step.active { border-color:var(--brand); color:var(--brand); font-weight:600; }
+  .step.done { border-color:var(--ok); color:var(--ok); }
+  #log { background:#0b0e14; color:#c9d1e0; font:12.5px/1.55 ui-monospace,Menlo,Consolas,monospace; padding:12px; border-radius:8px; height:300px; overflow:auto; white-space:pre-wrap; }
+  .ask { border:2px solid var(--warn); }
+  .ask pre { white-space:pre-wrap; font:inherit; margin:0 0 12px; max-height:240px; overflow:auto; }
+  .row { display:flex; gap:8px; }
+  .ok { background:var(--ok); border-color:var(--ok); color:#fff; }
+  .no { background:var(--bad); border-color:var(--bad); color:#fff; }
+  #files a { display:inline-block; margin:0 8px 8px 0; padding:4px 10px; border:1px solid var(--line); border-radius:6px; color:var(--brand); text-decoration:none; font-size:13px; cursor:pointer; }
+  iframe { width:100%; height:420px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .err { color:var(--bad); font-size:13px; margin-top:8px; }
+  .muted { color:var(--mute); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Web Agency Agent</h1>
+  <span id="status" class="badge">idle</span>
+  <span id="mode" class="badge"></span>
+  <a href="/logout" style="margin-left:auto;font-size:13px;color:var(--mute)">Sign out</a>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>New project</h2>
+      <label for="brief">Client brief</label>
+      <textarea id="brief" placeholder="e.g. Portfolio site for a wedding photographer, 4 pages, contact form"></textarea>
+      <label for="cemail">Client email</label>
+      <input id="cemail" type="email" placeholder="client@example.com">
+      <label for="cphone">Client phone</label>
+      <input id="cphone" type="text" placeholder="+91...">
+      <label for="temail">Team email</label>
+      <input id="temail" type="email" placeholder="team@example.com">
+      <label class="check"><input id="live" type="checkbox"> Live mode: really send emails, Slack posts and calls (each one still needs your approval). Off = preview only.</label>
+      <button id="start" class="primary">Start project</button>
+      <div id="err" class="err"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="card">
+      <h2>Progress</h2>
+      <div class="steps" id="steps"></div>
+    </div>
+
+    <div class="card ask" id="askcard" hidden>
+      <h2>Needs your input</h2>
+      <pre id="askprompt"></pre>
+      <div id="askapprove" class="row" hidden>
+        <button class="ok" id="yes">Approve</button>
+        <button class="no" id="no">Reject</button>
+      </div>
+      <div id="asktext" hidden>
+        <textarea id="answer"></textarea>
+        <button class="primary" id="send">Submit</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Activity</h2>
+      <div id="log"></div>
+    </div>
+
+    <div class="card">
+      <h2>Generated files</h2>
+      <div id="files" class="muted">Nothing yet.</div>
+      <iframe id="preview" title="Preview" hidden></iframe>
+    </div>
+  </section>
+</main>
+
+<script>
+const STEPS = ["Plan", "Team opinions", "Build", "Test", "Client update"];
+const $ = id => document.getElementById(id);
+$("steps").innerHTML = STEPS.map((s, i) => `<div class="step" data-i="${i + 1}">${i + 1}. ${s}</div>`).join("");
+
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return { ok: r.ok, data: await r.json().catch(() => ({})) };
+}
+
+$("start").onclick = async () => {
+  $("err").textContent = "";
+  const r = await post("/start", {
+    brief: $("brief").value, client_email: $("cemail").value,
+    client_phone: $("cphone").value, team_email: $("temail").value, live: $("live").checked,
+  });
+  if (!r.ok) $("err").textContent = r.data.error || "Could not start.";
+};
+$("yes").onclick = () => post("/respond", { answer: "y" });
+$("no").onclick = () => post("/respond", { answer: "n" });
+$("send").onclick = () => { post("/respond", { answer: $("answer").value }); $("answer").value = ""; };
+
+let shown = 0, lastFiles = "";
+async function tick() {
+  try {
+    const s = await (await fetch("/state")).json();
+    const st = $("status"); st.textContent = s.status; st.className = "badge " + s.status;
+    $("mode").textContent = s.dry_run ? "preview mode" : "LIVE mode";
+    $("start").disabled = s.status === "running";
+    document.querySelectorAll(".step").forEach(el => {
+      const i = +el.dataset.i;
+      el.className = "step" + (s.status === "done" || i < s.stage ? " done" : i === s.stage && s.status === "running" ? " active" : "");
+    });
+    const log = $("log");
+    if (s.logs.length < shown) { log.textContent = ""; shown = 0; }
+    if (s.logs.length > shown) {
+      log.textContent += s.logs.slice(shown).join("\n") + "\n";
+      shown = s.logs.length; log.scrollTop = log.scrollHeight;
+    }
+    const p = s.pending;
+    $("askcard").hidden = !p;
+    if (p) {
+      $("askprompt").textContent = p.prompt;
+      $("askapprove").hidden = p.kind !== "approve";
+      $("asktext").hidden = p.kind === "approve";
+    }
+    const key = s.files.join("|");
+    if (key !== lastFiles) {
+      lastFiles = key;
+      $("files").innerHTML = s.files.length ? "" : "Nothing yet.";
+      s.files.forEach(f => {
+        const a = document.createElement("a"); a.textContent = f;
+        a.onclick = () => { const fr = $("preview"); fr.hidden = false; fr.src = "/preview/" + f + "?t=" + Date.now(); };
+        $("files").appendChild(a);
+      });
+      const idx = s.files.find(f => f.endsWith("index.html"));
+      if (idx && $("preview").hidden) { $("preview").hidden = false; $("preview").src = "/preview/" + idx; }
+    }
+  } catch (e) { /* server restarting */ }
+}
+setInterval(tick, 1000); tick();
+</script>
+</body>
+</html>
